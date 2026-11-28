@@ -2,9 +2,16 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { WORLD_CONFIG } from './config';
 
+export interface LightingOptions {
+  enableShadows: boolean;
+  shadowMapSize?: number;
+  enableDistanceFog?: boolean;
+}
+
 /**
  * Balanced sunlit outdoor lighting rig for Cozy Stylized Realism:
- * warm golden sun key light + cool-sky/warm-earth hemisphere fill + PMREM environment + horizon fog.
+ * warm golden sun key light + cool-sky/warm-earth hemisphere fill + PMREM environment.
+ * Video rendering passes enableDistanceFog: false to guarantee zero distance haze.
  */
 export class LightingSystem {
   public readonly sunLight: THREE.DirectionalLight;
@@ -14,14 +21,25 @@ export class LightingSystem {
   constructor(
     scene: THREE.Scene,
     renderer: THREE.WebGLRenderer,
-    enableShadows: boolean,
+    optionsOrShadows: boolean | LightingOptions,
   ) {
-    scene.fog = new THREE.Fog(
-      WORLD_CONFIG.fogColor,
-      WORLD_CONFIG.fogNear,
-      WORLD_CONFIG.fogFar,
-    );
-    scene.background = new THREE.Color(WORLD_CONFIG.fogColor);
+    const opts: LightingOptions =
+      typeof optionsOrShadows === 'boolean'
+        ? { enableShadows: optionsOrShadows }
+        : optionsOrShadows;
+
+    const enableDistanceFog = opts.enableDistanceFog ?? true;
+    if (enableDistanceFog) {
+      scene.fog = new THREE.Fog(
+        WORLD_CONFIG.fogColor,
+        WORLD_CONFIG.fogNear,
+        WORLD_CONFIG.fogFar,
+      );
+      scene.background = new THREE.Color(WORLD_CONFIG.fogColor);
+    } else {
+      scene.fog = null;
+      scene.background = new THREE.Color('#c2dfef');
+    }
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
@@ -31,12 +49,10 @@ export class LightingSystem {
     roomEnv.dispose();
     pmremGenerator.dispose();
 
-    // Cool sky / calm earthy meadow bounce fill
     this.hemiLight = new THREE.HemisphereLight(0xd4e8fa, 0x6f7f54, 0.78);
     this.hemiLight.position.set(0, 60, 0);
     scene.add(this.hemiLight);
 
-    // Warm morning-sun key light
     this.sunLight = new THREE.DirectionalLight(0xfff0d2, 2.05);
     this.sunLight.position.set(
       WORLD_CONFIG.sunPosition.x,
@@ -47,9 +63,10 @@ export class LightingSystem {
     scene.add(this.sunLight.target);
     scene.add(this.sunLight);
 
-    if (enableShadows) {
+    if (opts.enableShadows) {
+      const mapSize = opts.shadowMapSize ?? 2048;
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.set(2048, 2048);
+      this.sunLight.shadow.mapSize.set(mapSize, mapSize);
       const bound = 108;
       this.sunLight.shadow.camera.left = -bound;
       this.sunLight.shadow.camera.right = bound;
